@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Map Guessr</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🌍%3C/text%3E%3C/svg%3E" />
     <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -54,6 +55,8 @@
         <button id="again" class="btn">Again</button>
       </div>
     </div>
+
+    <div class="loader" role="status"><i aria-hidden="true"></i><span>Loading</span></div>
 
     <p class="hint" id="hint"><span>Click the globe to drop a pin</span></p>
 

@@ -221,7 +221,7 @@ body {
   background: linear-gradient(var(--dir), rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0.2) 45%, transparent 100%);
 }
 
-/* Pins: solid dot is your guess, target ring is the city.
+/* Pins: your guess is a small dot in a ring (like the cursor); the city is a larger solid dot.
    MapLibre positions the outer element; the inner one carries the look and the drop. */
 .pin {
   width: 14px;
@@ -244,15 +244,15 @@ body {
 }
 
 .pin-guess i {
-  background: var(--white);
+  background: radial-gradient(circle, var(--white) 0 2px, var(--black) 2.5px);
   border: 2px solid var(--black);
   box-shadow: 0 0 0 1px var(--white), 0 0 10px rgba(0, 0, 0, 0.7);
 }
 
 .pin-answer i {
-  background: radial-gradient(circle, var(--white) 0 2.5px, var(--black) 3px 7px, transparent 7.5px);
-  border: 2px solid var(--white);
-  box-shadow: 0 0 0 1px var(--black), 0 0 10px rgba(0, 0, 0, 0.7);
+  background: var(--white);
+  border: 2px solid var(--black);
+  box-shadow: 0 0 0 1px var(--white), 0 0 10px rgba(0, 0, 0, 0.7);
 }
 
 /* Drop: the pin lands from above (large and soft to sharp), then a ring ripples out. */
@@ -388,6 +388,47 @@ body {
 /* States swap by fading and blurring in place; nothing moves. */
 .result {
   transition: opacity 0.4s ease, filter 0.4s ease;
+}
+
+/* Loading state: a spinning ring and a label where the globe will appear.
+   Fades and blurs away as the globe fades in. */
+.loader {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  display: grid;
+  gap: var(--s3);
+  justify-items: center;
+  font-size: var(--text-s);
+  line-height: 18px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  pointer-events: none;
+  transition: opacity 0.6s ease, filter 0.6s ease;
+}
+
+.loader i {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px solid var(--faint);
+  border-top-color: var(--white);
+  animation: spin 0.9s linear infinite;
+}
+
+.ready .loader {
+  opacity: 0;
+  filter: blur(8px);
+  visibility: hidden; /* after the fade, so the spinner stops costing anything */
+  transition: opacity 0.6s ease, filter 0.6s ease, visibility 0s 0.6s;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
 }
 
 /* One-time instruction, centred on the globe. No box: the globe is simply
@@ -667,10 +708,14 @@ body:not(.ready) .hint span {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .loader i {
+    animation: none;
+  }
   .pin.drop i,
   .pin.drop::after {
     animation: none;
   }
+  .loader,
   .ui,
   .hint::before,
   .hint span,

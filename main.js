@@ -1,11 +1,18 @@
 import * as maplibregl from './vendor/maplibre/maplibre-gl.mjs';
 import { CITIES } from './cities.js';
 
+// Keep imagery and libraries on the device between visits (see sw.js).
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
 const ROUNDS = 5;
 const MAX_POINTS = 100;
 const EARTH_RADIUS_KM = 6371;
 const BEST_KEY = 'map-guessr-best-100';
-const MAX_ZOOM = 9;
+// The globe uses one fixed level of imagery tiles (64 x 64 = 4,096 tiles for the whole planet).
+// Zooming never requests a different level.
+const TILE_LEVEL = 6;
+// Zooming stops where those tiles are shown at their native size, so the closest view is fully sharp.
+const MAX_ZOOM = TILE_LEVEL - 1;
 
 // ---------- Geo helpers ----------
 
@@ -64,6 +71,10 @@ const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
 // ---------- Map ----------
 
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const TILE_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg';
+const BASE_LEVEL = 3;
+
 // Satellite imagery: Sentinel-2 cloudless 2024 by EOX (CC BY-NC-SA 4.0: non-commercial use,
 // attribution required). The 2016 edition is CC BY 4.0 but has visible seams between satellite passes.
 // Pure imagery, so there are no borders, labels or roads drawn on it.
@@ -71,11 +82,26 @@ const style = {
   version: 8,
   projection: { type: 'globe' },
   sources: {
+    // The guess-to-answer line lives in the style itself so it is ready before any tiles arrive.
+    arc: { type: 'geojson', data: EMPTY },
+    // A coarse copy of the whole planet (64 tiles) that sits underneath the sharp layer.
+    // It loads almost instantly and stays in memory, so spinning the globe never shows gaps
+    // while the sharp tiles for a new area arrive.
+    base: {
+      type: 'raster',
+      tiles: [TILE_URL],
+      minzoom: BASE_LEVEL,
+      maxzoom: BASE_LEVEL,
+      tileSize: 16,
+    },
     imagery: {
       type: 'raster',
-      tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg'],
-      tileSize: 256,
-      maxzoom: 13,
+      tiles: [TILE_URL],
+      // Only TILE_LEVEL exists as far as the map knows. Declaring the tiles as tiny makes the
+      // map want that level even at the widest view, so nothing coarser or finer is ever asked for.
+      minzoom: TILE_LEVEL,
+      maxzoom: TILE_LEVEL,
+      tileSize: 16, // the smallest the map accepts; with minZoom 1 below it always resolves to TILE_LEVEL
       attribution:
         '<a href="https://s2maps.eu" target="_blank">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2024)',
     },
@@ -84,8 +110,23 @@ const style = {
     'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0],
   },
   layers: [
-    { id: 'base', type: 'background', paint: { 'background-color': '#000000' } },
+    { id: 'space', type: 'background', paint: { 'background-color': '#000000' } },
+    { id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 0 } },
     { id: 'imagery', type: 'raster', source: 'imagery', paint: { 'raster-fade-duration': 150 } },
+    {
+      id: 'arc-casing',
+      type: 'line',
+      source: 'arc',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#000000', 'line-width': 5, 'line-opacity': 0.6 },
+    },
+    {
+      id: 'arc',
+      type: 'line',
+      source: 'arc',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': 2.5 },
+    },
   ],
 };
 
@@ -94,9 +135,10 @@ const map = new maplibregl.Map({
   style,
   center: [10, 20],
   zoom: 1.5,
-  minZoom: 0.6,
+  minZoom: 1,
   maxZoom: MAX_ZOOM,
   maxPitch: 0,
+  maxTileCacheSize: 1536, // sharp tiles kept in memory once seen; sw.js keeps them on disk beyond that
   dragRotate: false,
   pitchWithRotate: false,
   touchPitch: false,
@@ -134,9 +176,9 @@ function makePin(kind) {
   return new maplibregl.Marker({ element: node, subpixelPositioning: true });
 }
 
-// Pins grow with zoom: about 0.9x at the whole-globe view, up to 2.2x fully zoomed in.
+// Pins grow with zoom: about 1x at the whole-globe view, up to about 1.9x fully zoomed in.
 function syncPinScale() {
-  const scale = Math.min(2.2, Math.max(0.7, 0.6 + map.getZoom() * 0.2));
+  const scale = Math.min(2.2, Math.max(0.7, 0.5 + map.getZoom() * 0.35));
   map.getContainer().style.setProperty('--pin-scale', scale.toFixed(3));
 }
 map.on('zoom', syncPinScale);
@@ -153,26 +195,6 @@ function dropPin(pin, { lat, lng }) {
 
 const guessPin = makePin('guess');
 const answerPin = makePin('answer');
-
-const EMPTY = { type: 'FeatureCollection', features: [] };
-
-map.on('load', () => {
-  map.addSource('arc', { type: 'geojson', data: EMPTY });
-  map.addLayer({
-    id: 'arc-casing',
-    type: 'line',
-    source: 'arc',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#000000', 'line-width': 5, 'line-opacity': 0.6 },
-  });
-  map.addLayer({
-    id: 'arc',
-    type: 'line',
-    source: 'arc',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#ffffff', 'line-width': 2.5 },
-  });
-});
 
 function setArc(coords) {
   const src = map.getSource('arc');
@@ -365,7 +387,7 @@ function confirmGuess() {
   const angle = angleBetween(game.guess, city);
   const [mLng, mLat] = coords[Math.floor(coords.length / 2)];
   const span = Math.max(Math.sin(Math.min(angle, Math.PI * 0.9) / 2), 1e-4);
-  const zoom = Math.min(MAX_ZOOM - 2, Math.max(homeZoom(mLat), zoomForDiameter(0.6 / span, mLat)));
+  const zoom = Math.min(MAX_ZOOM - 0.5, Math.max(homeZoom(mLat), zoomForDiameter(0.6 / span, mLat)));
   map.flyTo({ center: [mLng, mLat], zoom, duration: 1400, essential: false });
 
   const last = game.index === ROUNDS - 1;
