@@ -1,11 +1,64 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Map Guesser</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Map Guessr</title>
+    <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css" />
+    <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    Hello world!
+    <div id="globe" aria-label="Interactive globe. Drag to rotate, scroll to zoom, click to drop a pin."></div>
+    <div class="veil veil-top" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="veil veil-bottom" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+
+    <canvas id="stars" aria-hidden="true"></canvas>
+
+    <main class="ui">
+      <section class="prompt" id="prompt" aria-live="polite">
+        <h1 id="city-name">&nbsp;</h1>
+        <span class="country" id="city-country">&nbsp;</span>
+      </section>
+
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-label">Round</span>
+          <span class="stat-value"><span id="round">1</span><span class="dim"> / <span id="round-total">5</span></span></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Score</span>
+          <span class="stat-value" id="score">0</span>
+        </div>
+      </div>
+
+      <div class="dock">
+        <div class="result" id="result">
+          <span id="result-distance"></span>
+          <span class="dim" id="result-points"></span>
+        </div>
+        <button id="confirm" class="btn" disabled>Guess</button>
+        <button id="next" class="btn" hidden>Next</button>
+      </div>
+
+      <p class="credits">
+        <a href="https://s2maps.eu" target="_blank" rel="noopener" aria-describedby="credit-tip">Sources</a>
+        <span class="tip" id="credit-tip" role="tooltip">Sentinel-2 cloudless by EOX IT Services GmbH. Contains modified Copernicus Sentinel data 2024.</span>
+      </p>
+    </main>
+
+    <div class="overlay" id="final" hidden>
+      <div class="final-card">
+        <div class="final-score"><span id="final-score">0</span><span class="dim"> / <span id="final-max">500</span></span></div>
+        <p class="final-best" id="final-best"></p>
+        <ol class="rounds" id="rounds"></ol>
+        <button id="again" class="btn">Again</button>
+      </div>
+    </div>
+
+    <p class="hint" id="hint"><span>Click the globe to drop a pin</span></p>
+
+    <div id="cursor" aria-hidden="true"><i></i></div>
+
+    <script type="module" src="main.js"></script>
   </body>
 </html>
