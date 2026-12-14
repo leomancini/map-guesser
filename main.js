@@ -1,5 +1,5 @@
 import * as maplibregl from './vendor/maplibre/maplibre-gl.mjs';
-import { CITIES } from './cities.js';
+import { CITIES, continentOf } from './cities.js';
 
 // Keep imagery and libraries on the device between visits (see sw.js).
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -7,7 +7,6 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 const ROUNDS = 5;
 const MAX_POINTS = 100;
 const EARTH_RADIUS_KM = 6371;
-const BEST_KEY = 'map-guessr-best-100';
 // The globe uses one fixed level of imagery tiles (64 x 64 = 4,096 tiles for the whole planet).
 // Zooming never requests a different level.
 const TILE_LEVEL = 6;
@@ -72,6 +71,8 @@ const fmt = (n) => Math.round(n).toLocaleString('en-US');
 // ---------- Map ----------
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
+// Radius of the dot at the guess end of the line, plus `extra` px, growing with zoom like the pins do.
+const END_RADIUS = (extra) => ['interpolate', ['linear'], ['zoom'], 1, 2.5 + extra, 5, 5 + extra];
 const TILE_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg';
 const BASE_LEVEL = 4; // 256 tiles cover the planet; sharp enough for the whole-globe view
 const SHARP_FROM_ZOOM = 2.5; // the sharp level only loads once you zoom in past this
@@ -84,7 +85,7 @@ const style = {
   projection: { type: 'globe' },
   sources: {
     // The guess-to-answer line lives in the style itself so it is ready before any tiles arrive.
-    arc: { type: 'geojson', data: EMPTY },
+    arc: { type: 'geojson', data: EMPTY, lineMetrics: true }, // metrics let the line be trimmed at the pin's ring
     // A coarse copy of the whole planet (256 tiles) that sits underneath the sharp layer.
     // It loads almost instantly and stays in memory, so spinning the globe never shows gaps
     // while the sharp tiles for a new area arrive.
@@ -121,12 +122,28 @@ const style = {
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': '#000000', 'line-width': 5, 'line-opacity': 0.6 },
     },
+    // The guess end of the line: a dot drawn with the line, sharing its dark casing, so the two
+    // read as one shape. Sized to match the pin's dot, which grows with zoom.
+    {
+      id: 'arc-end-casing',
+      type: 'circle',
+      source: 'arc',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-color': '#000000', 'circle-opacity': 0.6, 'circle-radius': END_RADIUS(1.25) },
+    },
     {
       id: 'arc',
       type: 'line',
       source: 'arc',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': '#ffffff', 'line-width': 2.5 },
+    },
+    {
+      id: 'arc-end',
+      type: 'circle',
+      source: 'arc',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-color': '#ffffff', 'circle-radius': END_RADIUS(0) },
     },
   ],
 };
@@ -223,15 +240,60 @@ function dropPin(pin, { lat, lng }, quiet = false) {
 const guessPin = makePin('guess');
 const answerPin = makePin('answer');
 
-function setArc(coords) {
+// The line currently drawn: its points, and how far along the line each one is (0 to 1), measured
+// the way the map measures it (on the flat Mercator plane).
+let arcLine = null;
+
+/** Draw the guess-to-answer line, with a round end marking where the guess was. */
+function setArc(coords, guess) {
   const src = map.getSource('arc');
   if (!src) return;
-  src.setData(
-    coords
-      ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }
-      : EMPTY
-  );
+  const features = [];
+  if (coords) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
+  if (guess) features.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [guess.lng, guess.lat] } });
+  src.setData({ type: 'FeatureCollection', features });
+
+  arcLine = null;
+  if (coords) {
+    const flat = coords.map(([lng, lat]) => [lng * DEG, Math.log(Math.tan(Math.PI / 4 + (lat * DEG) / 2))]);
+    const along = [0];
+    for (let i = 1; i < flat.length; i++) {
+      along.push(along[i - 1] + Math.hypot(flat[i][0] - flat[i - 1][0], flat[i][1] - flat[i - 1][1]));
+    }
+    const total = along[along.length - 1] || 1;
+    arcLine = { coords, along: along.map((d) => d / total) };
+  }
+  trimArc();
 }
+
+/** Stop the line at the outer ring of the correct pin, whatever the zoom. */
+function trimArc() {
+  if (!arcLine || !map.getLayer('arc')) return;
+  const { coords, along } = arcLine;
+  const n = coords.length;
+  const radius = 8 * pinScale - 0.5; // the ring's outer edge, tucked half a pixel under it
+  const end = map.project(coords[n - 1]);
+  const dist = (i) => {
+    const p = map.project(coords[i]);
+    return Math.hypot(p.x - end.x, p.y - end.y);
+  };
+  let stop = 0;
+  let inner = 0; // distance of the point just inside the ring
+  for (let i = n - 2; i >= 0; i--) {
+    const d = dist(i);
+    if (d >= radius) {
+      const u = (d - radius) / (d - inner || 1);
+      stop = along[i] + u * (along[i + 1] - along[i]);
+      break;
+    }
+    inner = d;
+  }
+  stop = Math.min(0.9999, Math.max(0.0001, stop));
+  const cut = (color) => ['step', ['line-progress'], color, stop, 'rgba(0, 0, 0, 0)'];
+  map.setPaintProperty('arc', 'line-gradient', cut('#ffffff'));
+  map.setPaintProperty('arc-casing', 'line-gradient', cut('#000000'));
+}
+map.on('move', trimArc);
 
 // The stars are drawn above the globe, so cut a hole where the globe is.
 // Its on-screen radius is found by probing outward from the centre until a
@@ -327,8 +389,6 @@ const ui = {
   next: el('next'),
   final: el('final'),
   finalScore: el('final-score'),
-  finalMax: el('final-max'),
-  finalBest: el('final-best'),
   rounds: el('rounds'),
   again: el('again'),
 };
@@ -358,7 +418,6 @@ function newGame() {
   game.history = [];
   ui.final.hidden = true;
   ui.roundTotal.textContent = ROUNDS;
-  ui.finalMax.textContent = fmt(ROUNDS * MAX_POINTS);
   startRound();
 }
 
@@ -404,6 +463,11 @@ function setGuess(latLng) {
   syncCursor();
 }
 
+// Distances are worked out in kilometres and shown in miles.
+const milesLabel = (km) => {
+  const miles = Math.round(km * 0.621371);
+  return `${fmt(miles)} ${miles === 1 ? 'mile' : 'miles'} away`;
+};
 const pointsLabel = (n) => `${fmt(n)} ${n === 1 ? 'point' : 'points'}`;
 
 function confirmGuess() {
@@ -418,7 +482,7 @@ function confirmGuess() {
   dropPin(answerPin, city);
   guessPin.getElement().classList.add('settled'); // the guess steps back to a bare dot
   const coords = greatCircle(game.guess, city);
-  setArc(coords.length > 1 ? coords : null);
+  setArc(coords.length > 1 ? coords : null, game.guess);
 
   // Frame both pins: centre on the midpoint, zoom so the arc fills about 45% of the view.
   const angle = angleBetween(game.guess, city);
@@ -428,7 +492,7 @@ function confirmGuess() {
   map.flyTo({ center: [mLng, mLat], zoom, duration: 1400, essential: false });
 
   const last = game.index === ROUNDS - 1;
-  ui.resultDistance.textContent = `${fmt(km)} km`;
+  ui.resultDistance.textContent = milesLabel(km);
   ui.resultPoints.textContent = pointsLabel(points);
   ui.score.textContent = fmt(game.score);
   ui.next.textContent = last ? 'Finish' : 'Next';
@@ -446,21 +510,28 @@ function next() {
   startRound();
 }
 
+/** One sentence for the end screen: the total, and the continents you did best and worst on. */
+function summary() {
+  const total = `You scored ${fmt(game.score)} out of ${fmt(ROUNDS * MAX_POINTS)}`;
+  const byContinent = new Map();
+  for (const { city, points } of game.history) {
+    const c = continentOf(city);
+    byContinent.set(c, [...(byContinent.get(c) || []), points]);
+  }
+  const ranked = [...byContinent]
+    .map(([continent, pts]) => ({ continent, avg: pts.reduce((a, b) => a + b, 0) / pts.length }))
+    .sort((a, b) => b.avg - a.avg);
+  const best = ranked[0];
+  const worst = ranked[ranked.length - 1];
+  if (ranked.length === 1) return `${total}, all in ${best.continent}.`;
+  if (best.avg === worst.avg) return `${total}.`;
+  return `${total}, best in ${best.continent} and worst in ${worst.continent}.`;
+}
+
 function showFinal() {
   game.phase = 'final';
-  let best = 0;
-  try {
-    best = Number(localStorage.getItem(BEST_KEY)) || 0;
-  } catch {}
-  const isBest = game.score > best;
-  if (isBest) {
-    try {
-      localStorage.setItem(BEST_KEY, String(game.score));
-    } catch {}
-  }
-
-  ui.finalScore.textContent = fmt(game.score);
-  ui.finalBest.textContent = isBest ? 'New best' : `Best ${fmt(best)}`;
+  syncCursor();
+  ui.finalScore.textContent = summary();
   ui.rounds.replaceChildren(
     ...game.history.map(({ city, km, points }) => {
       const li = document.createElement('li');
@@ -469,7 +540,7 @@ function showFinal() {
       name.textContent = city.name;
       const dist = document.createElement('span');
       dist.className = 'r-dist';
-      dist.textContent = `${fmt(km)} km`;
+      dist.textContent = milesLabel(km);
       const pts = document.createElement('span');
       pts.className = 'r-pts';
       pts.textContent = pointsLabel(points);
@@ -508,15 +579,54 @@ map.on('click', (e) => {
 const cursor = el('cursor');
 let dragging = false;
 
+const pointer = { x: -1000, y: -1000 };
+let locked = false;
+let snapTimer = 0;
+
 function syncCursor(target) {
-  cursor.classList.toggle('aim', game.phase === 'guessing');
   cursor.classList.toggle('down', dragging);
   if (target !== undefined) cursor.classList.toggle('on', dragging || target === map.getCanvas());
+  if (game.phase === 'final') cursor.classList.remove('on'); // the end screen covers the globe
+
+  // The cursor ring always shows. Its centre dot steps aside while the pointer rests on your pin,
+  // so the pin's own dot isn't doubled up.
+  // The ring locks onto a pin when the pointer comes close to it: your pin while guessing, and
+  // either end of the line once the result is shown. Positions come from the pins as drawn.
+  let onPin = false;
+  let x = pointer.x;
+  let y = pointer.y;
+  const pins = [];
+  if (game.guess && game.phase !== 'final') pins.push(guessPin);
+  if (game.phase === 'result') pins.push(answerPin);
+  let nearest = Infinity;
+  for (const pin of pins) {
+    const r = pin.getElement().getBoundingClientRect();
+    const px = r.left + r.width / 2;
+    const py = r.top + r.height / 2;
+    const d = Math.hypot(px - pointer.x, py - pointer.y);
+    if (d < 8 * pinScale + 4 && d < nearest && !dragging) {
+      nearest = d;
+      onPin = true;
+      x = px;
+      y = py;
+    }
+  }
+  cursor.classList.toggle('aim', game.phase === 'guessing' && !onPin);
+  // Glide (not jump) for the moment the ring locks on or lets go; otherwise it tracks the pointer 1:1.
+  if (onPin !== locked) {
+    locked = onPin;
+    cursor.classList.add('snap');
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(() => cursor.classList.remove('snap'), 180);
+  }
+  cursor.style.transform = `translate3d(${x}px, ${y}px, 0)`;
 }
+map.on('move', () => syncCursor()); // zooming can slide the pin out from under the pointer
 
 window.addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse') return;
-  cursor.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+  pointer.x = e.clientX;
+  pointer.y = e.clientY;
   syncCursor(e.target);
 });
 window.addEventListener('pointerdown', (e) => {
@@ -544,3 +654,13 @@ window.addEventListener('keydown', (e) => {
 });
 
 newGame();
+
+// Design preview: add ?final to the address to jump straight to the end screen with sample rounds.
+if (new URLSearchParams(location.search).has('final')) {
+  const sample = [18, 740, 2300, 5100, 11800];
+  game.history = game.cities.map((city, i) => ({ city, km: sample[i], points: scoreFor(sample[i]) }));
+  game.score = game.history.reduce((sum, r) => sum + r.points, 0);
+  game.index = ROUNDS - 1;
+  document.getElementById('hint').classList.add('off'); // no instruction over the preview
+  showFinal();
+}

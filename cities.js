@@ -222,3 +222,23 @@ export const CITIES = [
   ['Manaus', 'Brazil', -3.12, -60.02],
   ['Porto Alegre', 'Brazil', -30.03, -51.23],
 ].map(([name, country, lat, lng]) => ({ name, country, lat, lng }));
+
+// Continent for each country above, for the end-of-game summary.
+const CONTINENTS = {
+  Africa: ['Algeria', 'Angola', 'DR Congo', 'Egypt', 'Ethiopia', 'Ghana', 'Ivory Coast', 'Kenya', 'Libya', 'Madagascar', 'Mali', 'Morocco', 'Mozambique', 'Namibia', 'Nigeria', 'Rwanda', 'Senegal', 'Somalia', 'South Africa', 'Sudan', 'Tanzania', 'Tunisia', 'Uganda', 'Zambia', 'Zimbabwe'],
+  Asia: ['Afghanistan', 'Azerbaijan', 'Bangladesh', 'Cambodia', 'China', 'Georgia', 'India', 'Indonesia', 'Iran', 'Iraq', 'Israel', 'Japan', 'Jordan', 'Kazakhstan', 'Kuwait', 'Lebanon', 'Malaysia', 'Mongolia', 'Myanmar', 'Nepal', 'North Korea', 'Oman', 'Pakistan', 'Philippines', 'Qatar', 'Saudi Arabia', 'Singapore', 'South Korea', 'Sri Lanka', 'Taiwan', 'Thailand', 'Turkey', 'United Arab Emirates', 'Uzbekistan', 'Vietnam'],
+  Europe: ['Austria', 'Belgium', 'Czechia', 'Denmark', 'Finland', 'France', 'Germany', 'Greece', 'Hungary', 'Iceland', 'Ireland', 'Italy', 'Netherlands', 'Norway', 'Poland', 'Portugal', 'Romania', 'Serbia', 'Spain', 'Sweden', 'Switzerland', 'Ukraine', 'United Kingdom'],
+  'North America': ['Canada', 'Costa Rica', 'Cuba', 'Dominican Republic', 'Greenland', 'Guatemala', 'Jamaica', 'Mexico', 'Panama', 'Puerto Rico', 'United States'],
+  'South America': ['Argentina', 'Bolivia', 'Brazil', 'Chile', 'Colombia', 'Ecuador', 'Paraguay', 'Peru', 'Uruguay', 'Venezuela'],
+  Oceania: ['Australia', 'Fiji', 'New Zealand', 'Papua New Guinea'],
+};
+const BY_COUNTRY = Object.fromEntries(
+  Object.entries(CONTINENTS).flatMap(([continent, countries]) => countries.map((c) => [c, continent]))
+);
+
+/** Which continent a city is on. Russia and Turkey straddle two, so those go by longitude. */
+export function continentOf(city) {
+  if (city.country === 'Russia') return city.lng < 60 ? 'Europe' : 'Asia';
+  if (city.country === 'Turkey') return city.lng < 29.2 ? 'Europe' : 'Asia';
+  return BY_COUNTRY[city.country] || 'Asia';
+}
