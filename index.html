@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Map Guessr</title>
+    <title>Map Guesser</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🌍%3C/text%3E%3C/svg%3E" />
     <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <div id="globe" aria-label="Interactive globe. Drag to rotate, scroll to zoom, click to drop a pin."></div>
-    <div class="veil veil-top" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <div class="veil veil-bottom" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="veil veil-top" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="veil veil-bottom" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 
     <canvas id="stars" aria-hidden="true"></canvas>
 
@@ -50,7 +50,10 @@
       <div class="final-card">
         <p class="final-score" id="final-score"></p>
         <ol class="rounds" id="rounds"></ol>
-        <button id="again" class="btn">Play again</button>
+        <div class="final-actions">
+          <button id="share" class="btn">Share</button>
+          <button id="again" class="btn btn-secondary">Play again</button>
+        </div>
       </div>
     </div>
 

@@ -1,5 +1,5 @@
 import * as maplibregl from './vendor/maplibre/maplibre-gl.mjs';
-import { CITIES, continentOf } from './cities.js';
+import { CITIES, continentOf, flagOf } from './cities.js';
 
 // Keep imagery and libraries on the device between visits (see sw.js).
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -73,9 +73,8 @@ const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const EMPTY = { type: 'FeatureCollection', features: [] };
 // Radius of the dot at the guess end of the line, plus `extra` px, growing with zoom like the pins do.
 const END_RADIUS = (extra) => ['interpolate', ['linear'], ['zoom'], 1, 2.5 + extra, 5, 5 + extra];
-const TILE_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg';
-const BASE_LEVEL = 4; // 256 tiles cover the planet; sharp enough for the whole-globe view
-const SHARP_FROM_ZOOM = 2.5; // the sharp level only loads once you zoom in past this
+const IMAGERY = new URL('imagery/', location.href).href; // 64 stitched images + one small whole-planet image
+const GRID_LEVEL = 3; // an 8 x 8 grid; each image is 2048px and holds 8 x 8 of the original tiles
 
 // Satellite imagery: Sentinel-2 cloudless 2024 by EOX (CC BY-NC-SA 4.0: non-commercial use,
 // attribution required). The 2016 edition is CC BY 4.0 but has visible seams between satellite passes.
@@ -86,35 +85,31 @@ const style = {
   sources: {
     // The guess-to-answer line lives in the style itself so it is ready before any tiles arrive.
     arc: { type: 'geojson', data: EMPTY, lineMetrics: true }, // metrics let the line be trimmed at the pin's ring
-    // A coarse copy of the whole planet (256 tiles) that sits underneath the sharp layer.
-    // It loads almost instantly and stays in memory, so spinning the globe never shows gaps
-    // while the sharp tiles for a new area arrive.
-    base: {
-      type: 'raster',
-      tiles: [TILE_URL],
-      minzoom: BASE_LEVEL,
-      maxzoom: BASE_LEVEL,
-      tileSize: 16,
-    },
+    // The whole planet as one small image, under everything, so there is always something to draw
+    // in the instant before a large image is decoded.
+    under: { type: 'raster', tiles: [IMAGERY + 'planet.jpg'], minzoom: 0, maxzoom: 0, tileSize: 16 },
+    // One set of imagery for everything: the planet at its sharpest level, stitched ahead of time
+    // into an 8 x 8 grid of large images that ship with the site (see imagery/). All 64 are
+    // downloaded before the game appears, so nothing loads afterwards. Declaring the tiles as tiny
+    // makes the map use this one grid at every zoom.
     imagery: {
       type: 'raster',
-      tiles: [TILE_URL],
-      // Only TILE_LEVEL exists as far as the map knows. Declaring the tiles as tiny makes the
-      // map want that level even at the widest view, so nothing coarser or finer is ever asked for.
-      minzoom: TILE_LEVEL,
-      maxzoom: TILE_LEVEL,
-      tileSize: 16, // the smallest the map accepts; with minZoom 1 below it always resolves to TILE_LEVEL
+      tiles: [IMAGERY + '{y}-{x}.webp'],
+      minzoom: GRID_LEVEL,
+      maxzoom: GRID_LEVEL,
+      tileSize: 16, // the smallest the map accepts
       attribution:
         '<a href="https://s2maps.eu" target="_blank">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2024)',
     },
   },
   sky: {
-    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0],
+    // The map's own haze is off: it lit the globe's rim from an arbitrary direction.
+    'atmosphere-blend': 0,
   },
   layers: [
     { id: 'space', type: 'background', paint: { 'background-color': '#000000' } },
-    { id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 0 } },
-    { id: 'imagery', type: 'raster', source: 'imagery', minzoom: SHARP_FROM_ZOOM, paint: { 'raster-fade-duration': 150 } },
+    { id: 'under', type: 'raster', source: 'under', paint: { 'raster-fade-duration': 0 } },
+    { id: 'imagery', type: 'raster', source: 'imagery', paint: { 'raster-fade-duration': 0 } },
     {
       id: 'arc-casing',
       type: 'line',
@@ -148,14 +143,24 @@ const style = {
   ],
 };
 
-// Loading progress: tiles asked for vs tiles arrived, shown as a percentage until the globe is revealed.
-const progress = { requested: 0, done: 0, shown: 0, finished: false };
-function showProgress() {
-  if (progress.finished || !progress.requested) return;
-  const pct = Math.min(99, Math.round((100 * progress.done) / progress.requested));
-  progress.shown = Math.max(progress.shown, pct); // never count backwards as more tiles are queued
-  document.getElementById('progress').textContent = `${progress.shown}%`;
-}
+// Loading: download every image of the planet up front, shown as a percentage. sw.js keeps them on
+// the device, so later visits read them from there.
+const progress = { total: 4 ** GRID_LEVEL, done: 0, finished: false };
+const planetSaved = (async () => {
+  const urls = [];
+  for (let y = 0; y < 2 ** GRID_LEVEL; y++) for (let x = 0; x < 2 ** GRID_LEVEL; x++) urls.push(`${IMAGERY}${y}-${x}.webp`);
+  let next = 0;
+  const worker = async () => {
+    while (next < urls.length) {
+      await fetch(urls[next++]).then((r) => r.blob()).catch(() => {});
+      progress.done += 1;
+      if (!progress.finished) {
+        document.getElementById('progress').textContent = `${Math.min(99, Math.round((100 * progress.done) / progress.total))}%`;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+})();
 
 const map = new maplibregl.Map({
   container: 'globe',
@@ -165,32 +170,47 @@ const map = new maplibregl.Map({
   minZoom: 1,
   maxZoom: MAX_ZOOM,
   maxPitch: 0,
-  transformRequest: (url, type) => {
-    if (type === 'Tile' && !progress.finished) progress.requested += 1;
-    return undefined;
-  },
-  maxTileCacheSize: 1536, // sharp tiles kept in memory once seen; sw.js keeps them on disk beyond that
+  maxTileCacheSize: 256, // the whole planet, so an image decoded once stays ready
   dragRotate: false,
   pitchWithRotate: false,
   touchPitch: false,
   attributionControl: false, // credited in the page footer instead
 });
-// Reveal the stars and globe together once the first tiles are drawn
-// (or after a few seconds regardless, so a slow tile server never leaves a blank page).
+// Reveal the stars and globe together once every tile for the first view has arrived (100%).
+// The rest of the interface fades in after them (timings in style.css).
 const reveal = () => {
   progress.finished = true;
   document.getElementById('progress').textContent = '100%';
   document.body.classList.add('ready');
 };
-const tileDone = (e) => {
-  if (!e.tile) return;
-  progress.done += 1;
-  showProgress();
-};
-map.on('data', tileDone);
-map.on('error', tileDone);
-map.once('idle', reveal);
-setTimeout(reveal, 6000);
+const mapIdle = () => new Promise((resolve) => (map.loaded() && map.areTilesLoaded() ? resolve() : map.once('idle', resolve)));
+
+// While the page is still hidden, turn the globe through every side once so each image is decoded
+// and held ready. After that, spinning to a new area has nothing left to load. Skipped on phones
+// and low-memory devices, where holding the whole planet at once is too much; there a newly
+// turned-to area sharpens a moment after it appears.
+async function warmPlanet() {
+  const roomy = (navigator.deviceMemory ?? 8) >= 8 && !window.matchMedia('(pointer: coarse)').matches;
+  if (!roomy) return;
+  const home = { center: map.getCenter(), zoom: map.getZoom() };
+  for (const center of [[100, -20], [-170, 20], [-80, -20], [10, 70], [10, -70]]) {
+    map.jumpTo({ center });
+    await new Promise((resolve) => map.once('idle', resolve));
+  }
+  map.jumpTo(home);
+}
+
+// Everything downloaded, decoded and drawn; then a short pause so the fade never competes with the
+// last of the loading work.
+async function revealWhenSettled() {
+  await mapIdle();
+  await warmPlanet();
+  await mapIdle();
+  document.getElementById('progress').textContent = '100%';
+  setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(reveal)), 500);
+}
+planetSaved.then(revealWhenSettled);
+setTimeout(reveal, 60000); // only a last resort, so a stalled tile server never leaves a blank page
 
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
@@ -203,12 +223,20 @@ map.setPadding(PADDING);
 function zoomForDiameter(fraction, lat) {
   const { clientWidth: w, clientHeight: h } = map.getContainer();
   const free = Math.max(200, Math.min(w, h - PADDING.top - PADDING.bottom));
-  return Math.log2((free * fraction * 1.25 * Math.PI * Math.cos(lat * DEG)) / 512);
+  return Math.log2((free * fraction * 1.25 * Math.PI * Math.cos(Math.min(85, Math.abs(lat)) * DEG)) / 512);
 }
 
 const homeZoom = (lat = map.getCenter().lat) => zoomForDiameter(1, lat);
 
 map.jumpTo({ zoom: homeZoom(20) });
+if (location.hostname === 'localhost') window.map = map; // handy in the console while developing
+
+/** Roughly how big the globe is on screen, from the zoom alone. The map stops growing the globe
+    past about 85 degrees of latitude, hence the clamp. */
+function estimatedRadius() {
+  const lat = Math.min(85.051129, Math.abs(map.getCenter().lat)) * DEG;
+  return (512 * 2 ** map.getZoom()) / (2.5 * Math.PI * Math.cos(lat));
+}
 
 function makePin(kind) {
   const node = document.createElement('div');
@@ -222,7 +250,8 @@ function makePin(kind) {
 let pinScale = 1;
 function syncPinScale() {
   pinScale = Math.min(2.2, Math.max(0.7, 0.5 + map.getZoom() * 0.35));
-  map.getContainer().style.setProperty('--pin-scale', pinScale.toFixed(3));
+  // Set on the page root so the pins and the cursor ring (which lives outside the map) share it.
+  document.documentElement.style.setProperty('--pin-scale', pinScale.toFixed(3));
 }
 map.on('zoom', syncPinScale);
 syncPinScale();
@@ -271,7 +300,7 @@ function trimArc() {
   if (!arcLine || !map.getLayer('arc')) return;
   const { coords, along } = arcLine;
   const n = coords.length;
-  const radius = 8 * pinScale - 0.5; // the ring's outer edge, tucked half a pixel under it
+  const radius = 9 * pinScale - 0.5; // the ring's outer dark edge, tucked half a pixel under it
   const end = map.project(coords[n - 1]);
   const dist = (i) => {
     const p = map.project(coords[i]);
@@ -306,7 +335,8 @@ function syncStarMask() {
     return Math.hypot(back.x - (c.x + r), back.y - c.y) < 2;
   };
   let lo = 0;
-  let hi = Math.hypot(window.innerWidth, window.innerHeight);
+  const hi0 = Math.hypot(window.innerWidth, window.innerHeight);
+  let hi = hi0;
   if (onGlobe(hi)) lo = hi;
   else
     for (let i = 0; i < 16; i++) {
@@ -314,6 +344,10 @@ function syncStarMask() {
       if (onGlobe(mid)) lo = mid;
       else hi = mid;
     }
+  // Measuring misfires when a pole sits right at the centre of the view (it comes back near zero),
+  // so a reading far from the estimate is thrown away in favour of the estimate.
+  const estimate = estimatedRadius();
+  if (lo < hi0 && (lo < estimate * 0.7 || lo > estimate * 1.4)) lo = estimate;
   stars.style.setProperty('--globe-x', `${c.x}px`);
   stars.style.setProperty('--globe-y', `${c.y}px`);
   stars.style.setProperty('--globe-r', `${lo}px`);
@@ -356,6 +390,50 @@ syncStarMask();
       ctx.globalAlpha = s.base * (1 - s.depth * wave);
       ctx.beginPath();
       ctx.arc(s.x * canvas.width, s.y * canvas.height, s.r * dpr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (!still.matches) drawSparkles(now);
+  }
+
+  // Sparkles: every so often one star flares for about a second, with a four-point glint that
+  // grows and fades.
+  const sparkles = [];
+  let nextSparkle = 0;
+
+  function drawSparkles(now) {
+    if (now >= nextSparkle) {
+      sparkles.push({ star: stars[Math.floor(Math.random() * stars.length)], start: now, life: 700 + Math.random() * 700 });
+      nextSparkle = now + 120 + Math.random() * 380;
+    }
+    for (let i = sparkles.length - 1; i >= 0; i--) {
+      const sp = sparkles[i];
+      const t = (now - sp.start) / sp.life;
+      if (t >= 1) {
+        sparkles.splice(i, 1);
+        continue;
+      }
+      const glow = Math.sin(Math.PI * t) ** 2; // rises and falls smoothly
+      const x = sp.star.x * canvas.width;
+      const y = sp.star.y * canvas.height;
+      const arm = (3 + sp.star.r * 6) * glow * dpr;
+      ctx.globalAlpha = glow;
+      ctx.beginPath();
+      ctx.arc(x, y, (sp.star.r + 0.5 * glow) * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      // Each arm is a thin diamond, so it tapers to a point.
+      const thin = 0.45 * dpr;
+      ctx.globalAlpha = glow * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(x - arm, y);
+      ctx.lineTo(x, y - thin);
+      ctx.lineTo(x + arm, y);
+      ctx.lineTo(x, y + thin);
+      ctx.closePath();
+      ctx.moveTo(x, y - arm);
+      ctx.lineTo(x + thin, y);
+      ctx.lineTo(x, y + arm);
+      ctx.lineTo(x - thin, y);
+      ctx.closePath();
       ctx.fill();
     }
   }
@@ -500,7 +578,6 @@ function confirmGuess() {
   ui.result.classList.remove('off');
   ui.confirm.hidden = true;
   ui.next.hidden = false;
-  ui.next.focus({ preventScroll: true });
 }
 
 function next() {
@@ -511,8 +588,8 @@ function next() {
 }
 
 /** One sentence for the end screen: the total, and the continents you did best and worst on. */
-function summary() {
-  const total = `You scored ${fmt(game.score)} out of ${fmt(ROUNDS * MAX_POINTS)}`;
+function summary(opening = 'You scored') {
+  const total = `${opening} ${fmt(game.score)} out of ${fmt(ROUNDS * MAX_POINTS)}`;
   const byContinent = new Map();
   for (const { city, points } of game.history) {
     const c = continentOf(city);
@@ -528,6 +605,31 @@ function summary() {
   return `${total}, best in ${best.continent} and worst in ${worst.continent}.`;
 }
 
+/** Copy a one-line brag to the clipboard and confirm on the button itself. */
+let shareTimer = 0;
+async function share() {
+  const rows = game.history.map(
+    ({ city, km, points }) => `${flagOf(city)} ${city.name} · ${fmt(km * 0.621371)} mi · ${fmt(points)}`
+  );
+  const text = [
+    `Map Guesser ${fmt(game.score)}/${fmt(ROUNDS * MAX_POINTS)}`,
+    '',
+    ...rows,
+    '',
+    `${location.host}${location.pathname.replace(/\/$/, '')}`,
+  ].join('\n');
+  let ok = true;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    ok = false;
+  }
+  const button = el('share');
+  button.textContent = ok ? 'Copied' : 'Copy failed';
+  clearTimeout(shareTimer);
+  shareTimer = setTimeout(() => (button.textContent = 'Share'), 1600);
+}
+
 function showFinal() {
   game.phase = 'final';
   syncCursor();
@@ -537,7 +639,13 @@ function showFinal() {
       const li = document.createElement('li');
       const name = document.createElement('span');
       name.className = 'r-city';
-      name.textContent = city.name;
+      const flag = document.createElement('span');
+      flag.className = 'r-flag';
+      flag.textContent = flagOf(city);
+      const country = document.createElement('span');
+      country.className = 'r-country';
+      country.textContent = `, ${city.country}`;
+      name.append(flag, city.name, country);
       const dist = document.createElement('span');
       dist.className = 'r-dist';
       dist.textContent = milesLabel(km);
@@ -553,7 +661,6 @@ function showFinal() {
   ui.confirm.hidden = false;
   ui.confirm.disabled = true;
   ui.final.hidden = false;
-  ui.again.focus({ preventScroll: true });
   map.easeTo({ zoom: homeZoom(), duration: 1200 });
 }
 
@@ -640,9 +747,17 @@ window.addEventListener('pointerup', (e) => {
 });
 document.documentElement.addEventListener('pointerleave', () => cursor.classList.remove('on'));
 
+// Buttons never keep focus after a mouse click, and are never focused by the game itself, so no
+// focus ring appears when you switch away and back. Space and Enter still work (handler below),
+// and tabbing to a button with the keyboard still shows its ring.
+for (const button of document.querySelectorAll('.btn')) {
+  button.addEventListener('pointerup', () => requestAnimationFrame(() => button.blur()));
+}
+
 ui.confirm.addEventListener('click', confirmGuess);
 ui.next.addEventListener('click', next);
 ui.again.addEventListener('click', newGame);
+el('share').addEventListener('click', share);
 
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Space' && e.code !== 'Enter') return;

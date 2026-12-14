@@ -59,6 +59,13 @@ body {
   display: none !important;
 }
 
+/* The map area can take keyboard focus; it should never show a focus ring. */
+#globe:focus,
+#globe :focus,
+#globe :focus-visible {
+  outline: none;
+}
+
 #stars,
 #globe {
   position: fixed;
@@ -66,7 +73,8 @@ body {
   width: 100%;
   height: 100%;
   opacity: 0;
-  transition: opacity 1.4s ease;
+  transition: opacity 2.4s ease;
+  will-change: opacity; /* keeps the fade smooth */
 }
 
 /* Stars sit above the blur veils so they stay crisp edge to edge, and are masked
@@ -138,6 +146,9 @@ body {
   border-radius: 50%;
   border: 1.5px solid var(--white);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.55);
+  /* Grows and shrinks with the zoom exactly as the pins do: instantly, on its own property, so
+     only the press (transform, below) is animated. */
+  scale: var(--pin-scale, 1);
   transition: transform 0.2s ease;
 }
 
@@ -194,36 +205,67 @@ body {
   inset: 0;
 }
 
+/* Eight blur layers from 0.5px to 8px. Each fades out along an eased (S-shaped) curve and each
+   ends a little closer to the edge than the last, so the blur builds without visible steps. */
 .veil i:nth-child(1) {
-  backdrop-filter: blur(1px);
-  -webkit-backdrop-filter: blur(1px);
-  mask-image: linear-gradient(var(--dir), #000 0%, #000 55%, transparent 100%);
-  -webkit-mask-image: linear-gradient(var(--dir), #000 0%, #000 55%, transparent 100%);
+  backdrop-filter: blur(0.5px);
+  -webkit-backdrop-filter: blur(0.5px);
+  mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 40.0%, rgba(0, 0, 0, 0.926) 50.0%, rgba(0, 0, 0, 0.741) 60.0%, rgba(0, 0, 0, 0.500) 70.0%, rgba(0, 0, 0, 0.259) 80.0%, rgba(0, 0, 0, 0.074) 90.0%, rgba(0, 0, 0, 0.000) 100.0%);
+  -webkit-mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 40.0%, rgba(0, 0, 0, 0.926) 50.0%, rgba(0, 0, 0, 0.741) 60.0%, rgba(0, 0, 0, 0.500) 70.0%, rgba(0, 0, 0, 0.259) 80.0%, rgba(0, 0, 0, 0.074) 90.0%, rgba(0, 0, 0, 0.000) 100.0%);
 }
 
 .veil i:nth-child(2) {
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
-  mask-image: linear-gradient(var(--dir), #000 0%, #000 40%, transparent 80%);
-  -webkit-mask-image: linear-gradient(var(--dir), #000 0%, #000 40%, transparent 80%);
+  backdrop-filter: blur(1px);
+  -webkit-backdrop-filter: blur(1px);
+  mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 30.0%, rgba(0, 0, 0, 0.926) 40.0%, rgba(0, 0, 0, 0.741) 50.0%, rgba(0, 0, 0, 0.500) 60.0%, rgba(0, 0, 0, 0.259) 70.0%, rgba(0, 0, 0, 0.074) 80.0%, rgba(0, 0, 0, 0.000) 90.0%);
+  -webkit-mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 30.0%, rgba(0, 0, 0, 0.926) 40.0%, rgba(0, 0, 0, 0.741) 50.0%, rgba(0, 0, 0, 0.500) 60.0%, rgba(0, 0, 0, 0.259) 70.0%, rgba(0, 0, 0, 0.074) 80.0%, rgba(0, 0, 0, 0.000) 90.0%);
 }
 
 .veil i:nth-child(3) {
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  mask-image: linear-gradient(var(--dir), #000 0%, #000 25%, transparent 62%);
-  -webkit-mask-image: linear-gradient(var(--dir), #000 0%, #000 25%, transparent 62%);
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
+  mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 20.0%, rgba(0, 0, 0, 0.926) 30.0%, rgba(0, 0, 0, 0.741) 40.0%, rgba(0, 0, 0, 0.500) 50.0%, rgba(0, 0, 0, 0.259) 60.0%, rgba(0, 0, 0, 0.074) 70.0%, rgba(0, 0, 0, 0.000) 80.0%);
+  -webkit-mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 20.0%, rgba(0, 0, 0, 0.926) 30.0%, rgba(0, 0, 0, 0.741) 40.0%, rgba(0, 0, 0, 0.500) 50.0%, rgba(0, 0, 0, 0.259) 60.0%, rgba(0, 0, 0, 0.074) 70.0%, rgba(0, 0, 0, 0.000) 80.0%);
 }
 
 .veil i:nth-child(4) {
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  mask-image: linear-gradient(var(--dir), #000 0%, #000 10%, transparent 45%);
-  -webkit-mask-image: linear-gradient(var(--dir), #000 0%, #000 10%, transparent 45%);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 10.0%, rgba(0, 0, 0, 0.926) 20.0%, rgba(0, 0, 0, 0.741) 30.0%, rgba(0, 0, 0, 0.500) 40.0%, rgba(0, 0, 0, 0.259) 50.0%, rgba(0, 0, 0, 0.074) 60.0%, rgba(0, 0, 0, 0.000) 70.0%);
+  -webkit-mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 10.0%, rgba(0, 0, 0, 0.926) 20.0%, rgba(0, 0, 0, 0.741) 30.0%, rgba(0, 0, 0, 0.500) 40.0%, rgba(0, 0, 0, 0.259) 50.0%, rgba(0, 0, 0, 0.074) 60.0%, rgba(0, 0, 0, 0.000) 70.0%);
 }
 
 .veil i:nth-child(5) {
-  background: linear-gradient(var(--dir), rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0.2) 45%, transparent 100%);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.926) 10.0%, rgba(0, 0, 0, 0.741) 20.0%, rgba(0, 0, 0, 0.500) 30.0%, rgba(0, 0, 0, 0.259) 40.0%, rgba(0, 0, 0, 0.074) 50.0%, rgba(0, 0, 0, 0.000) 60.0%);
+  -webkit-mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.926) 10.0%, rgba(0, 0, 0, 0.741) 20.0%, rgba(0, 0, 0, 0.500) 30.0%, rgba(0, 0, 0, 0.259) 40.0%, rgba(0, 0, 0, 0.074) 50.0%, rgba(0, 0, 0, 0.000) 60.0%);
+}
+
+.veil i:nth-child(6) {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.926) 8.3%, rgba(0, 0, 0, 0.741) 16.7%, rgba(0, 0, 0, 0.500) 25.0%, rgba(0, 0, 0, 0.259) 33.3%, rgba(0, 0, 0, 0.074) 41.7%, rgba(0, 0, 0, 0.000) 50.0%);
+  -webkit-mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.926) 8.3%, rgba(0, 0, 0, 0.741) 16.7%, rgba(0, 0, 0, 0.500) 25.0%, rgba(0, 0, 0, 0.259) 33.3%, rgba(0, 0, 0, 0.074) 41.7%, rgba(0, 0, 0, 0.000) 50.0%);
+}
+
+.veil i:nth-child(7) {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.926) 6.7%, rgba(0, 0, 0, 0.741) 13.3%, rgba(0, 0, 0, 0.500) 20.0%, rgba(0, 0, 0, 0.259) 26.7%, rgba(0, 0, 0, 0.074) 33.3%, rgba(0, 0, 0, 0.000) 40.0%);
+  -webkit-mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.926) 6.7%, rgba(0, 0, 0, 0.741) 13.3%, rgba(0, 0, 0, 0.500) 20.0%, rgba(0, 0, 0, 0.259) 26.7%, rgba(0, 0, 0, 0.074) 33.3%, rgba(0, 0, 0, 0.000) 40.0%);
+}
+
+.veil i:nth-child(8) {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.926) 5.0%, rgba(0, 0, 0, 0.741) 10.0%, rgba(0, 0, 0, 0.500) 15.0%, rgba(0, 0, 0, 0.259) 20.0%, rgba(0, 0, 0, 0.074) 25.0%, rgba(0, 0, 0, 0.000) 30.0%);
+  -webkit-mask-image: linear-gradient(var(--dir), rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.926) 5.0%, rgba(0, 0, 0, 0.741) 10.0%, rgba(0, 0, 0, 0.500) 15.0%, rgba(0, 0, 0, 0.259) 20.0%, rgba(0, 0, 0, 0.074) 25.0%, rgba(0, 0, 0, 0.000) 30.0%);
+}
+
+/* Darkening tint, eased the same way so it has no visible start or end. */
+.veil i:nth-child(9) {
+  background: linear-gradient(var(--dir), rgba(0, 0, 0, 0.500) 0.0%, rgba(0, 0, 0, 0.479) 12.5%, rgba(0, 0, 0, 0.422) 25.0%, rgba(0, 0, 0, 0.342) 37.5%, rgba(0, 0, 0, 0.250) 50.0%, rgba(0, 0, 0, 0.158) 62.5%, rgba(0, 0, 0, 0.078) 75.0%, rgba(0, 0, 0, 0.021) 87.5%, rgba(0, 0, 0, 0.000) 100.0%);
 }
 
 /* Pins: your guess is a small dot in a ring (like the cursor); the city is a larger solid dot.
@@ -254,7 +296,9 @@ body {
 .pin-answer i {
   background-color: rgba(0, 0, 0, 0.4);
   background-image: radial-gradient(circle, var(--white) 0 2px, transparent 2.5px);
-  box-shadow: 0 0 0 1px var(--white), 0 0 10px rgba(0, 0, 0, 0.4);
+  /* White ring with a thin dark edge outside and inside it, the same as the cursor ring. */
+  box-shadow: 0 0 0 1px var(--white), 0 0 0 2px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 0 10px rgba(0, 0, 0, 0.4);
   transition: background-color 0.4s ease, box-shadow 0.4s ease;
 }
 
@@ -326,7 +370,7 @@ body {
 @keyframes settle {
   from {
     background-color: transparent;
-    transform: scale(1.714);
+    transform: scale(calc(var(--pin-scale, 1) * 1.714));
   }
 }
 
@@ -366,7 +410,7 @@ body {
   /* Hidden until the globe has faded in, then fades and un-blurs after it. */
   opacity: 0;
   filter: blur(8px);
-  transition: opacity 0.8s ease 0.3s, filter 0.8s ease 0.3s;
+  transition: opacity 1.2s ease 1.9s, filter 1.2s ease 1.9s;
 }
 
 .ready .ui {
@@ -542,8 +586,8 @@ body:not(.ready) .hint span {
 
 .ready .hint:not(.off)::before,
 .ready .hint:not(.off) span {
-  transition-duration: 1.6s;
-  transition-delay: 0.7s;
+  transition-duration: 1.8s;
+  transition-delay: 2.5s;
 }
 
 /* Fade the words and the blur patch separately: fading the parent would switch the backdrop blur off at once. */
@@ -714,7 +758,7 @@ body:not(.ready) .hint span {
 }
 
 .final-card {
-  width: min(560px, 100%);
+  width: min(640px, 100%);
   display: grid;
   gap: var(--s4);
 }
@@ -730,9 +774,25 @@ body:not(.ready) .hint span {
   text-wrap: balance;
 }
 
-/* Extra room between the list and the button. */
-.final-card .btn {
+/* Share above Play again, with extra room between the list and them. Equal widths, so the
+   label swapping to "Copied" never shifts anything. */
+.final-actions {
   margin-top: var(--s3);
+  display: grid;
+  grid-template-columns: 152px;
+  justify-content: center;
+  gap: var(--s3);
+}
+
+.final-actions .btn {
+  justify-self: stretch;
+  min-width: 0;
+}
+
+/* Secondary button: same pill, quiet fill, white label. */
+.btn-secondary {
+  color: var(--white);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .rounds {
@@ -766,6 +826,23 @@ body:not(.ready) .hint span {
   height: 2px;
   border-radius: 1px;
   background: rgba(255, 255, 255, 0.08);
+}
+
+.rounds .r-city {
+  font-weight: 700;
+}
+
+/* Country flag before each city: the one spot of colour besides the earth. */
+.rounds .r-flag {
+  display: inline-block;
+  width: 36px;
+  margin-right: var(--s2);
+  font-size: 28px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: -5px;
 }
 
 .rounds .r-dist {

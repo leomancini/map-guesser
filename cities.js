@@ -242,3 +242,34 @@ export function continentOf(city) {
   if (city.country === 'Turkey') return city.lng < 29.2 ? 'Europe' : 'Asia';
   return BY_COUNTRY[city.country] || 'Asia';
 }
+
+// Two-letter country codes, used to build each country's flag emoji.
+const CODES = {
+  Afghanistan: 'AF', Algeria: 'DZ', Angola: 'AO', Argentina: 'AR', Australia: 'AU', Austria: 'AT',
+  Azerbaijan: 'AZ', Bangladesh: 'BD', Belgium: 'BE', Bolivia: 'BO', Brazil: 'BR', Cambodia: 'KH',
+  Canada: 'CA', Chile: 'CL', China: 'CN', Colombia: 'CO', 'Costa Rica': 'CR', Cuba: 'CU',
+  Czechia: 'CZ', 'DR Congo': 'CD', Denmark: 'DK', 'Dominican Republic': 'DO', Ecuador: 'EC',
+  Egypt: 'EG', Ethiopia: 'ET', Fiji: 'FJ', Finland: 'FI', France: 'FR', Georgia: 'GE',
+  Germany: 'DE', Ghana: 'GH', Greece: 'GR', Greenland: 'GL', Guatemala: 'GT', Hungary: 'HU',
+  Iceland: 'IS', India: 'IN', Indonesia: 'ID', Iran: 'IR', Iraq: 'IQ', Ireland: 'IE', Israel: 'IL',
+  Italy: 'IT', 'Ivory Coast': 'CI', Jamaica: 'JM', Japan: 'JP', Jordan: 'JO', Kazakhstan: 'KZ',
+  Kenya: 'KE', Kuwait: 'KW', Lebanon: 'LB', Libya: 'LY', Madagascar: 'MG', Malaysia: 'MY',
+  Mali: 'ML', Mexico: 'MX', Mongolia: 'MN', Morocco: 'MA', Mozambique: 'MZ', Myanmar: 'MM',
+  Namibia: 'NA', Nepal: 'NP', Netherlands: 'NL', 'New Zealand': 'NZ', Nigeria: 'NG',
+  'North Korea': 'KP', Norway: 'NO', Oman: 'OM', Pakistan: 'PK', Panama: 'PA',
+  'Papua New Guinea': 'PG', Paraguay: 'PY', Peru: 'PE', Philippines: 'PH', Poland: 'PL',
+  Portugal: 'PT', 'Puerto Rico': 'PR', Qatar: 'QA', Romania: 'RO', Russia: 'RU', Rwanda: 'RW',
+  'Saudi Arabia': 'SA', Senegal: 'SN', Serbia: 'RS', Singapore: 'SG', Somalia: 'SO',
+  'South Africa': 'ZA', 'South Korea': 'KR', Spain: 'ES', 'Sri Lanka': 'LK', Sudan: 'SD',
+  Sweden: 'SE', Switzerland: 'CH', Taiwan: 'TW', Tanzania: 'TZ', Thailand: 'TH', Tunisia: 'TN',
+  Turkey: 'TR', Uganda: 'UG', Ukraine: 'UA', 'United Arab Emirates': 'AE', 'United Kingdom': 'GB',
+  'United States': 'US', Uruguay: 'UY', Uzbekistan: 'UZ', Venezuela: 'VE', Vietnam: 'VN',
+  Zambia: 'ZM', Zimbabwe: 'ZW',
+};
+
+/** The flag emoji for a city's country ('' if unknown). */
+export function flagOf(city) {
+  const code = CODES[city.country];
+  if (!code) return '';
+  return [...code].map((ch) => String.fromCodePoint(0x1f1e6 + ch.charCodeAt(0) - 65)).join('');
+}

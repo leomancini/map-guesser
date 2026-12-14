@@ -1,8 +1,7 @@
 // Service worker: keeps map imagery and the bundled libraries on the device so
 // repeat visits don't download them again. The game's own files (HTML, CSS, JS)
 // are left alone and always come from the network, so updates show up immediately.
-const CACHE = 'map-guesser-assets-v1';
-const TILE_HOST = 'tiles.maps.eox.at';
+const CACHE = 'map-guesser-assets-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -20,7 +19,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  const isTile = url.hostname === TILE_HOST;
+  const isTile = url.origin === self.location.origin && url.pathname.includes('/imagery/');
   const isVendor = url.origin === self.location.origin && url.pathname.includes('/vendor/');
   if (!isTile && !isVendor) return;
 
