@@ -18,13 +18,12 @@
     <main class="ui">
       <section class="prompt" id="prompt" aria-live="polite">
         <h1 id="city-name">&nbsp;</h1>
-        <span class="country" id="city-country">&nbsp;</span>
       </section>
 
       <div class="stats">
         <div class="stat">
           <span class="stat-label">Round</span>
-          <span class="stat-value"><span id="round">1</span><span class="dim"> / <span id="round-total">5</span></span></span>
+          <span class="stat-value"><span class="digit" id="round">1</span> / <span class="digit" id="round-total">5</span></span>
         </div>
         <div class="stat">
           <span class="stat-label">Score</span>
@@ -56,9 +55,9 @@
       </div>
     </div>
 
-    <div class="loader" role="status"><i aria-hidden="true"></i><span>Loading</span></div>
+    <div class="loader" aria-label="Loading"><span id="progress">0%</span></div>
 
-    <p class="hint" id="hint"><span>Click the globe to drop a pin</span></p>
+    <p class="hint" id="hint"><span>Click to drop a pin</span></p>
 
     <div id="cursor" aria-hidden="true"><i></i></div>
 

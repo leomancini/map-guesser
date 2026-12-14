@@ -73,7 +73,8 @@ const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const TILE_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg';
-const BASE_LEVEL = 3;
+const BASE_LEVEL = 4; // 256 tiles cover the planet; sharp enough for the whole-globe view
+const SHARP_FROM_ZOOM = 2.5; // the sharp level only loads once you zoom in past this
 
 // Satellite imagery: Sentinel-2 cloudless 2024 by EOX (CC BY-NC-SA 4.0: non-commercial use,
 // attribution required). The 2016 edition is CC BY 4.0 but has visible seams between satellite passes.
@@ -84,7 +85,7 @@ const style = {
   sources: {
     // The guess-to-answer line lives in the style itself so it is ready before any tiles arrive.
     arc: { type: 'geojson', data: EMPTY },
-    // A coarse copy of the whole planet (64 tiles) that sits underneath the sharp layer.
+    // A coarse copy of the whole planet (256 tiles) that sits underneath the sharp layer.
     // It loads almost instantly and stays in memory, so spinning the globe never shows gaps
     // while the sharp tiles for a new area arrive.
     base: {
@@ -112,7 +113,7 @@ const style = {
   layers: [
     { id: 'space', type: 'background', paint: { 'background-color': '#000000' } },
     { id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 0 } },
-    { id: 'imagery', type: 'raster', source: 'imagery', paint: { 'raster-fade-duration': 150 } },
+    { id: 'imagery', type: 'raster', source: 'imagery', minzoom: SHARP_FROM_ZOOM, paint: { 'raster-fade-duration': 150 } },
     {
       id: 'arc-casing',
       type: 'line',
@@ -130,6 +131,15 @@ const style = {
   ],
 };
 
+// Loading progress: tiles asked for vs tiles arrived, shown as a percentage until the globe is revealed.
+const progress = { requested: 0, done: 0, shown: 0, finished: false };
+function showProgress() {
+  if (progress.finished || !progress.requested) return;
+  const pct = Math.min(99, Math.round((100 * progress.done) / progress.requested));
+  progress.shown = Math.max(progress.shown, pct); // never count backwards as more tiles are queued
+  document.getElementById('progress').textContent = `${progress.shown}%`;
+}
+
 const map = new maplibregl.Map({
   container: 'globe',
   style,
@@ -138,6 +148,10 @@ const map = new maplibregl.Map({
   minZoom: 1,
   maxZoom: MAX_ZOOM,
   maxPitch: 0,
+  transformRequest: (url, type) => {
+    if (type === 'Tile' && !progress.finished) progress.requested += 1;
+    return undefined;
+  },
   maxTileCacheSize: 1536, // sharp tiles kept in memory once seen; sw.js keeps them on disk beyond that
   dragRotate: false,
   pitchWithRotate: false,
@@ -146,7 +160,18 @@ const map = new maplibregl.Map({
 });
 // Reveal the stars and globe together once the first tiles are drawn
 // (or after a few seconds regardless, so a slow tile server never leaves a blank page).
-const reveal = () => document.body.classList.add('ready');
+const reveal = () => {
+  progress.finished = true;
+  document.getElementById('progress').textContent = '100%';
+  document.body.classList.add('ready');
+};
+const tileDone = (e) => {
+  if (!e.tile) return;
+  progress.done += 1;
+  showProgress();
+};
+map.on('data', tileDone);
+map.on('error', tileDone);
 map.once('idle', reveal);
 setTimeout(reveal, 6000);
 
@@ -177,16 +202,18 @@ function makePin(kind) {
 }
 
 // Pins grow with zoom: about 1x at the whole-globe view, up to about 1.9x fully zoomed in.
+let pinScale = 1;
 function syncPinScale() {
-  const scale = Math.min(2.2, Math.max(0.7, 0.5 + map.getZoom() * 0.35));
-  map.getContainer().style.setProperty('--pin-scale', scale.toFixed(3));
+  pinScale = Math.min(2.2, Math.max(0.7, 0.5 + map.getZoom() * 0.35));
+  map.getContainer().style.setProperty('--pin-scale', pinScale.toFixed(3));
 }
 map.on('zoom', syncPinScale);
 syncPinScale();
 
-/** Place a pin and replay its drop animation. */
-function dropPin(pin, { lat, lng }) {
+/** Place a pin and replay its drop animation (unless `quiet`, for a small nudge of a pin already there). */
+function dropPin(pin, { lat, lng }, quiet = false) {
   pin.setLngLat([lng, lat]).addTo(map);
+  if (quiet) return;
   const node = pin.getElement();
   node.classList.remove('drop');
   void node.offsetWidth;
@@ -293,7 +320,6 @@ const ui = {
   score: el('score'),
   prompt: el('prompt'),
   cityName: el('city-name'),
-  cityCountry: el('city-country'),
   confirm: el('confirm'),
   result: el('result'),
   resultDistance: el('result-distance'),
@@ -347,8 +373,7 @@ function startRound() {
 
   ui.round.textContent = game.index + 1;
   ui.score.textContent = fmt(game.score);
-  ui.cityName.textContent = city.name;
-  ui.cityCountry.textContent = city.country;
+  ui.cityName.textContent = `${city.name}, ${city.country}`;
   ui.prompt.classList.remove('swap');
   void ui.prompt.offsetWidth;
   ui.prompt.classList.add('swap');
@@ -365,10 +390,20 @@ function startRound() {
 }
 
 function setGuess(latLng) {
+  // Clicking on or right next to the existing pin just nudges it; no second drop.
+  let nudge = false;
+  if (game.guess) {
+    const a = map.project([game.guess.lng, game.guess.lat]);
+    const b = map.project([latLng.lng, latLng.lat]);
+    nudge = Math.hypot(a.x - b.x, a.y - b.y) < 8 * pinScale + 10;
+  }
   game.guess = latLng;
-  dropPin(guessPin, latLng);
+  dropPin(guessPin, latLng, nudge);
   ui.confirm.disabled = false;
+  syncCursor();
 }
+
+const pointsLabel = (n) => `${fmt(n)} ${n === 1 ? 'point' : 'points'}`;
 
 function confirmGuess() {
   if (game.phase !== 'guessing' || !game.guess) return;
@@ -392,7 +427,7 @@ function confirmGuess() {
 
   const last = game.index === ROUNDS - 1;
   ui.resultDistance.textContent = `${fmt(km)} km`;
-  ui.resultPoints.textContent = `+${fmt(points)}`;
+  ui.resultPoints.textContent = pointsLabel(points);
   ui.score.textContent = fmt(game.score);
   ui.next.textContent = last ? 'Finish' : 'Next';
   syncCursor();
@@ -435,7 +470,7 @@ function showFinal() {
       dist.textContent = `${fmt(km)} km`;
       const pts = document.createElement('span');
       pts.className = 'r-pts';
-      pts.textContent = fmt(points);
+      pts.textContent = pointsLabel(points);
       li.append(name, dist, pts);
       return li;
     })
@@ -471,14 +506,27 @@ map.on('click', (e) => {
 const cursor = el('cursor');
 let dragging = false;
 
+const pointer = { x: -1000, y: -1000 };
+
 function syncCursor(target) {
   cursor.classList.toggle('aim', game.phase === 'guessing');
   cursor.classList.toggle('down', dragging);
   if (target !== undefined) cursor.classList.toggle('on', dragging || target === map.getCanvas());
+
+  // Two rings stacked on each other never line up perfectly, so while the pointer
+  // rests on your pin the cursor steps aside and the pin stands in for it.
+  let onPin = false;
+  if (game.guess && game.phase === 'guessing') {
+    const p = map.project([game.guess.lng, game.guess.lat]);
+    onPin = Math.hypot(p.x - pointer.x, p.y - pointer.y) < 8 * pinScale + 10;
+  }
+  cursor.classList.toggle('on-pin', onPin);
 }
 
 window.addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse') return;
+  pointer.x = e.clientX;
+  pointer.y = e.clientY;
   cursor.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
   syncCursor(e.target);
 });
@@ -492,6 +540,7 @@ window.addEventListener('pointerup', (e) => {
   syncCursor(e.target);
 });
 document.documentElement.addEventListener('pointerleave', () => cursor.classList.remove('on'));
+map.on('move', () => syncCursor()); // zooming can slide the pin out from under the pointer
 
 ui.confirm.addEventListener('click', confirmGuess);
 ui.next.addEventListener('click', next);

@@ -29,7 +29,7 @@
   --s5: 40px;
   /* Type: two sizes, plus a middle one used only by the one-time instruction. */
   --text-m: 20px;
-  --text-l: clamp(28px, 4vw, 40px);
+  --text-l: clamp(26px, 3.2vw, 34px);
   --text-s: 14px;
   --black: #000;
   --white: #fff;
@@ -122,6 +122,11 @@ body {
 #cursor.on {
   opacity: 1;
   filter: none;
+}
+
+#cursor.on-pin {
+  opacity: 0;
+  filter: blur(6px);
 }
 
 #cursor i {
@@ -230,8 +235,8 @@ body {
 }
 
 .pin-answer {
-  width: 20px;
-  height: 20px;
+  width: 14px;
+  height: 14px;
 }
 
 /* --pin-scale follows the map zoom (set in main.js): small from afar, larger up close. */
@@ -244,15 +249,15 @@ body {
 }
 
 .pin-guess i {
-  background: radial-gradient(circle, var(--white) 0 2px, var(--black) 2.5px);
-  border: 2px solid var(--black);
-  box-shadow: 0 0 0 1px var(--white), 0 0 10px rgba(0, 0, 0, 0.7);
+  background: radial-gradient(circle, var(--white) 0 2px, rgba(0, 0, 0, 0.4) 2.5px);
+  box-shadow: 0 0 0 1px var(--white), 0 0 10px rgba(0, 0, 0, 0.4);
 }
 
 .pin-answer i {
   background: var(--white);
-  border: 2px solid var(--black);
-  box-shadow: 0 0 0 1px var(--white), 0 0 10px rgba(0, 0, 0, 0.7);
+  background-clip: padding-box;
+  border: 2px solid rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1px var(--white), 0 0 10px rgba(0, 0, 0, 0.4);
 }
 
 /* Drop: the pin lands from above (large and soft to sharp), then a ring ripples out. */
@@ -267,29 +272,50 @@ body {
 }
 
 .pin.drop i {
-  animation: drop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: drop 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .pin.drop::after {
-  animation: ripple 0.8s 0.2s ease-out;
+  animation: ripple 0.6s 0.15s ease-out;
+}
+
+/* The real location keeps pinging (a hairline ring pulsing outward) until the next round removes
+   the pin. The ring grows by its edges, not by scaling, so the line stays 1px thin the whole way. */
+.pin-answer::after,
+.pin-answer.drop::after {
+  border-width: 1px;
+  transform: none;
+  animation: ping 1.6s 0.3s ease-out infinite;
+}
+
+@keyframes ping {
+  from {
+    opacity: 0.9;
+    inset: calc((1 - var(--pin-scale, 1)) * 7px);
+  }
+  70%,
+  to {
+    opacity: 0;
+    inset: calc((1 - var(--pin-scale, 1) * 3.2) * 7px);
+  }
 }
 
 @keyframes drop {
   from {
     opacity: 0;
-    filter: blur(6px);
-    transform: scale(calc(var(--pin-scale, 1) * 3));
+    filter: blur(3px);
+    transform: scale(calc(var(--pin-scale, 1) * 1.6));
   }
 }
 
 @keyframes ripple {
   from {
-    opacity: 0.9;
+    opacity: 0.5;
     transform: scale(var(--pin-scale, 1));
   }
   to {
     opacity: 0;
-    transform: scale(calc(var(--pin-scale, 1) * 3.5));
+    transform: scale(calc(var(--pin-scale, 1) * 2.4));
   }
 }
 
@@ -322,14 +348,25 @@ body {
   grid-area: stats;
   justify-self: start;
   align-self: center;
+  /* Optical inset: the row is centred on the taller button, so the letters sit about 36px above
+     the window edge. Pull the text in by the same amount so the corner gap looks even. */
+  padding-left: 12px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   display: grid;
   grid-auto-flow: column;
-  gap: var(--s3);
+  gap: 32px;
   font-size: var(--text-s);
   line-height: 18px;
   font-variant-numeric: tabular-nums;
+  translate: 0 -0.5px; /* optical: capitals sit half a pixel low in their line */
+}
+
+/* Round digits sit in fixed-width slots so "1 / 5" never shifts as the round changes. */
+.stats .digit {
+  display: inline-block;
+  width: 1ch;
+  text-align: center;
 }
 
 .stat {
@@ -351,7 +388,7 @@ body {
 .prompt {
   grid-area: prompt;
   display: grid;
-  gap: var(--s2);
+  padding-top: var(--s3);
   justify-items: center;
   align-content: start;
   text-align: center;
@@ -367,14 +404,7 @@ body {
   text-wrap: balance;
 }
 
-.country {
-  font-size: var(--text-s);
-  line-height: 1.2;
-  color: var(--dim);
-}
-
-.prompt.swap h1,
-.prompt.swap .country {
+.prompt.swap h1 {
   animation: appear 0.6s ease;
 }
 
@@ -390,7 +420,7 @@ body {
   transition: opacity 0.4s ease, filter 0.4s ease;
 }
 
-/* Loading state: a spinning ring and a label where the globe will appear.
+/* Loading state: a pulsing label where the globe will appear.
    Fades and blurs away as the globe fades in. */
 .loader {
   position: fixed;
@@ -404,31 +434,31 @@ body {
   line-height: 18px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
   color: var(--dim);
   pointer-events: none;
   transition: opacity 0.6s ease, filter 0.6s ease;
 }
 
-.loader i {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 1.5px solid var(--faint);
-  border-top-color: var(--white);
-  animation: spin 0.9s linear infinite;
+/* The label breathes in and out for as long as loading lasts. */
+.loader > span {
+  animation: breathe 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes breathe {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
 }
 
 .ready .loader {
   opacity: 0;
   filter: blur(8px);
-  visibility: hidden; /* after the fade, so the spinner stops costing anything */
+  visibility: hidden; /* after the fade, so the pulse stops costing anything */
   transition: opacity 0.6s ease, filter 0.6s ease, visibility 0s 0.6s;
-}
-
-@keyframes spin {
-  to {
-    rotate: 360deg;
-  }
 }
 
 /* One-time instruction, centred on the globe. No box: the globe is simply
@@ -524,11 +554,17 @@ body:not(.ready) .hint span {
   min-width: 112px;
   border: 0;
   border-radius: 999px;
+  /* The pill is lifted half a pixel so its label stays level with ROUND, SCORE and SOURCES. */
   padding: var(--s2) var(--s4);
-  font-family: var(--font-display);
+  translate: 0 -0.5px;
+  /* Same label style as ROUND, SCORE and SOURCES. */
+  font-family: var(--font-body);
   font-size: var(--text-s);
-  font-weight: 600;
-  line-height: 1.2;
+  font-weight: 700;
+  line-height: 18px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  text-indent: 0.08em; /* letter-spacing trails the last letter; this re-centres the label */
   color: var(--black);
   background: var(--white);
   cursor: pointer;
@@ -558,9 +594,11 @@ body:not(.ready) .hint span {
   grid-auto-flow: column;
   gap: var(--s3);
   min-height: 18px;
+  /* Same label style as ROUND, SCORE and SOURCES. */
   font-size: var(--text-s);
   line-height: 18px;
-  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -569,6 +607,8 @@ body:not(.ready) .hint span {
   grid-area: credits;
   justify-self: end;
   align-self: center;
+  padding-right: 12px; /* same optical inset as the stats on the left */
+  translate: 0 -0.5px; /* same optical lift as the stats */
   position: relative;
   margin: 0;
   font-size: var(--text-s);
@@ -593,7 +633,7 @@ body:not(.ready) .hint span {
 /* Tooltip with the full attribution; fades and un-blurs above the link. */
 .tip {
   position: absolute;
-  right: 0;
+  right: 12px;
   bottom: calc(100% + var(--s2));
   width: max-content;
   max-width: min(300px, calc(100vw - 2 * var(--s4)));
@@ -708,11 +748,12 @@ body:not(.ready) .hint span {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .loader i {
+  .loader span {
     animation: none;
   }
   .pin.drop i,
-  .pin.drop::after {
+  .pin.drop::after,
+  .pin-answer::after {
     animation: none;
   }
   .loader,
@@ -730,7 +771,6 @@ body:not(.ready) .hint span {
     transition: none;
   }
   .prompt.swap h1,
-  .prompt.swap .country,
   .overlay {
     animation: none;
   }
