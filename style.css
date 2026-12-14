@@ -626,6 +626,7 @@ body:not(.ready) .hint span {
   appearance: none;
   justify-self: center;
   min-width: 112px;
+  white-space: nowrap; /* labels such as "Copy failed" stay on one line */
   border: 0;
   border-radius: 999px;
   /* The pill is lifted half a pixel so its label stays level with ROUND, SCORE and SOURCES. */
