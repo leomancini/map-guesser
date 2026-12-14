@@ -368,6 +368,7 @@ function startRound() {
   game.guess = null;
 
   guessPin.remove();
+  guessPin.getElement().classList.remove('settled');
   answerPin.remove();
   setArc(null);
 
@@ -415,6 +416,7 @@ function confirmGuess() {
   game.phase = 'result';
 
   dropPin(answerPin, city);
+  guessPin.getElement().classList.add('settled'); // the guess steps back to a bare dot
   const coords = greatCircle(game.guess, city);
   setArc(coords.length > 1 ? coords : null);
 
@@ -506,27 +508,14 @@ map.on('click', (e) => {
 const cursor = el('cursor');
 let dragging = false;
 
-const pointer = { x: -1000, y: -1000 };
-
 function syncCursor(target) {
   cursor.classList.toggle('aim', game.phase === 'guessing');
   cursor.classList.toggle('down', dragging);
   if (target !== undefined) cursor.classList.toggle('on', dragging || target === map.getCanvas());
-
-  // Two rings stacked on each other never line up perfectly, so while the pointer
-  // rests on your pin the cursor steps aside and the pin stands in for it.
-  let onPin = false;
-  if (game.guess && game.phase === 'guessing') {
-    const p = map.project([game.guess.lng, game.guess.lat]);
-    onPin = Math.hypot(p.x - pointer.x, p.y - pointer.y) < 8 * pinScale + 10;
-  }
-  cursor.classList.toggle('on-pin', onPin);
 }
 
 window.addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse') return;
-  pointer.x = e.clientX;
-  pointer.y = e.clientY;
   cursor.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
   syncCursor(e.target);
 });
@@ -540,7 +529,6 @@ window.addEventListener('pointerup', (e) => {
   syncCursor(e.target);
 });
 document.documentElement.addEventListener('pointerleave', () => cursor.classList.remove('on'));
-map.on('move', () => syncCursor()); // zooming can slide the pin out from under the pointer
 
 ui.confirm.addEventListener('click', confirmGuess);
 ui.next.addEventListener('click', next);

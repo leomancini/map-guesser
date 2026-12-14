@@ -124,11 +124,6 @@ body {
   filter: none;
 }
 
-#cursor.on-pin {
-  opacity: 0;
-  filter: blur(6px);
-}
-
 #cursor i {
   position: absolute;
   top: -17px;
@@ -248,16 +243,31 @@ body {
   transform: scale(var(--pin-scale, 1));
 }
 
-.pin-guess i {
-  background: radial-gradient(circle, var(--white) 0 2px, rgba(0, 0, 0, 0.4) 2.5px);
+/* Both pins are a dot in the same ring; the correct one has a larger dot and a pulse.
+   The dot is a gradient over a plain background colour, so the dark disc can fade. */
+.pin-guess i,
+.pin-answer i {
+  background-color: rgba(0, 0, 0, 0.4);
+  background-image: radial-gradient(circle, var(--white) 0 2px, transparent 2.5px);
   box-shadow: 0 0 0 1px var(--white), 0 0 10px rgba(0, 0, 0, 0.4);
+  transition: background-color 0.4s ease, box-shadow 0.4s ease;
 }
 
+/* The correct pin has a larger dot inside the same ring. */
 .pin-answer i {
-  background: var(--white);
-  background-clip: padding-box;
-  border: 2px solid rgba(0, 0, 0, 0.4);
-  box-shadow: 0 0 0 1px var(--white), 0 0 10px rgba(0, 0, 0, 0.4);
+  background-image: radial-gradient(circle, var(--white) 0 3.5px, transparent 4px);
+}
+
+/* The guess dot carries a thin dark edge, like the casing on the line, so it holds up on bright
+   ground once the disc is gone. */
+.pin-guess i {
+  background-image: radial-gradient(circle, var(--white) 0 2px, rgba(0, 0, 0, 0.6) 2.4px 3.2px, transparent 3.7px);
+}
+
+/* Once the correct location is shown, the guess fades back to a bare dot. */
+.pin-guess.settled i {
+  background-color: transparent;
+  box-shadow: 0 0 0 1px transparent, 0 0 10px transparent;
 }
 
 /* Drop: the pin lands from above (large and soft to sharp), then a ring ripples out. */
@@ -336,7 +346,7 @@ body {
   /* Hidden until the globe has faded in, then fades and un-blurs after it. */
   opacity: 0;
   filter: blur(8px);
-  transition: opacity 0.8s ease 0.4s, filter 0.8s ease 0.4s;
+  transition: opacity 0.8s ease 0.3s, filter 0.8s ease 0.3s;
 }
 
 .ready .ui {
@@ -512,8 +522,8 @@ body:not(.ready) .hint span {
 
 .ready .hint:not(.off)::before,
 .ready .hint:not(.off) span {
-  transition-duration: 0.8s;
-  transition-delay: 0.4s;
+  transition-duration: 1.6s;
+  transition-delay: 0.7s;
 }
 
 /* Fade the words and the blur patch separately: fading the parent would switch the backdrop blur off at once. */
