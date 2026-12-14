@@ -714,7 +714,7 @@ body:not(.ready) .hint span {
 
 .rounds li {
   display: grid;
-  grid-template-columns: 1fr auto 40px;
+  grid-template-columns: 1fr auto 80px;
   gap: var(--s3);
   align-items: baseline;
   padding: var(--s3) 0;
